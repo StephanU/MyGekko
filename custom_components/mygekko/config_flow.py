@@ -188,17 +188,16 @@ class MyGekkoFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         return self.source == config_entries.SOURCE_RECONFIGURE
 
     def _with_current_values(self, schema, user_input=None):
-        """Prefill a form with the data of the entry that is being reconfigured.
+        """Prefill a form with the values known so far.
 
-        What the user just submitted takes precedence over what is stored, so a
-        form redisplayed after a validation error keeps their input instead of
+        When an entry is reconfigured, the form starts with its stored data.
+        What the user just submitted takes precedence, so a form redisplayed
+        after a validation error keeps their input instead of clearing it or
         resetting it to the values they are trying to replace.
         """
-        if not self._is_reconfigure:
-            return schema
-
+        stored = self._get_reconfigure_entry().data if self._is_reconfigure else {}
         return self.add_suggested_values_to_schema(
-            schema, {**self._get_reconfigure_entry().data, **(user_input or {})}
+            schema, {**stored, **(user_input or {})}
         )
 
     def _async_update_entry(self, data):

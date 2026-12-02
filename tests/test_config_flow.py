@@ -67,6 +67,15 @@ async def _start_flow(hass, connection_type):
     )
 
 
+def _suggested_values(result):
+    """Return the values a form is prefilled with."""
+    return {
+        key.schema: key.description["suggested_value"]
+        for key in result["data_schema"].schema
+        if key.description and "suggested_value" in key.description
+    }
+
+
 async def test_cloud_config_flow(hass, bypass_try_connect, bypass_get_data, gekko_name):
     """Test a successful config flow via the MyGekko Plus Query API."""
     result = await _start_flow(hass, CONF_CONNECTION_MY_GEKKO_CLOUD)
@@ -140,6 +149,8 @@ async def test_cloud_config_flow_invalid_credentials(hass, error_on_try_connect)
     assert result["type"] is data_entry_flow.FlowResultType.FORM
     assert result["step_id"] == "connection_mygekko_cloud"
     assert result["errors"] == {"base": "auth_cloud"}
+    # The redisplayed form keeps what the user entered.
+    assert _suggested_values(result) == MOCK_CONFIG
 
 
 async def test_local_config_flow_invalid_credentials(hass, error_on_try_connect):
@@ -152,6 +163,8 @@ async def test_local_config_flow_invalid_credentials(hass, error_on_try_connect)
     assert result["type"] is data_entry_flow.FlowResultType.FORM
     assert result["step_id"] == "connection_local"
     assert result["errors"] == {"base": "auth_local"}
+    # The redisplayed form keeps what the user entered.
+    assert _suggested_values(result) == MOCK_LOCAL_CONFIG
 
 
 async def test_multiple_entries_allowed(hass, bypass_try_connect):
@@ -177,6 +190,7 @@ async def test_local_config_flow_timeout_does_not_log_credentials(hass, caplog):
 
     assert result["type"] is data_entry_flow.FlowResultType.FORM
     assert result["errors"] == {"base": "auth_local"}
+    assert _suggested_values(result) == MOCK_LOCAL_CONFIG
     assert "Connecting to myGEKKO failed: ConnectionTimeoutError" in caplog.text
     assert MOCK_LOCAL_CONFIG[CONF_PASSWORD] not in caplog.text
 
