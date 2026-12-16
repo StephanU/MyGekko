@@ -5,6 +5,8 @@ from typing import Any
 from homeassistant.components.water_heater import ATTR_TEMPERATURE
 from homeassistant.components.water_heater import WaterHeaterEntity
 from homeassistant.components.water_heater import WaterHeaterEntityFeature
+from homeassistant.const import MAJOR_VERSION
+from homeassistant.const import MINOR_VERSION
 from homeassistant.const import STATE_OFF
 from homeassistant.const import STATE_ON
 from homeassistant.const import UnitOfTemperature
@@ -18,6 +20,12 @@ from .entity import MyGekkoEntity
 
 
 _LOGGER: logging.Logger = logging.getLogger(__name__)
+
+# Home Assistant 2026.11 renamed the temperature properties of water heater
+# entities (current_temperature -> native_current_temperature, ...). The old
+# names are deprecated and stop working in 2027.11. Keep supporting older
+# versions.
+_NATIVE_TEMPERATURE = (MAJOR_VERSION, MINOR_VERSION) >= (2026, 11)
 
 
 async def async_setup_entry(hass, entry, async_add_devices):
@@ -35,7 +43,10 @@ class MyGekkoWaterHeater(MyGekkoEntity, WaterHeaterEntity):
     """mygekko water heater class."""
 
     _attr_name = None
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    if _NATIVE_TEMPERATURE:
+        _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+    else:
+        _attr_temperature_unit = UnitOfTemperature.CELSIUS
 
     def __init__(self, coordinator, hotwater_system: HotWaterSystem):
         """Initialize a MyGekko water heater."""
@@ -77,7 +88,7 @@ class MyGekkoWaterHeater(MyGekkoEntity, WaterHeaterEntity):
         await self.coordinator.async_request_refresh()
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         """Return the target temperature of the water heater."""
         target_temperature = self._get_optimistic(
             "target_temperature", self._hotwater_system.target_temperature
@@ -103,7 +114,7 @@ class MyGekkoWaterHeater(MyGekkoEntity, WaterHeaterEntity):
         await self.coordinator.async_request_refresh()
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """Return the top temperature of the water heater."""
         _LOGGER.debug(
             "The water heaters %s current top temperature is %s",
@@ -112,6 +123,10 @@ class MyGekkoWaterHeater(MyGekkoEntity, WaterHeaterEntity):
         )
 
         return self._hotwater_system.current_temperature_top
+
+    if not _NATIVE_TEMPERATURE:
+        current_temperature = native_current_temperature
+        target_temperature = native_target_temperature
 
     @property
     def current_operation(self) -> str | None:
