@@ -6,6 +6,8 @@ from homeassistant.components.climate import ATTR_TEMPERATURE
 from homeassistant.components.climate import ClimateEntity
 from homeassistant.components.climate import ClimateEntityFeature
 from homeassistant.components.climate import HVACMode
+from homeassistant.const import MAJOR_VERSION
+from homeassistant.const import MINOR_VERSION
 from homeassistant.const import UnitOfTemperature
 from homeassistant.core import callback
 from PyMyGekko.resources.RoomTemps import RoomTemp
@@ -17,6 +19,11 @@ from .entity import MyGekkoEntity
 
 
 _LOGGER: logging.Logger = logging.getLogger(__name__)
+
+# Home Assistant 2026.11 renamed the temperature properties of climate entities
+# (current_temperature -> native_current_temperature, ...). The old names are
+# deprecated and stop working in 2027.11. Keep supporting older versions.
+_NATIVE_TEMPERATURE = (MAJOR_VERSION, MINOR_VERSION) >= (2026, 11)
 
 
 async def async_setup_entry(hass, entry, async_add_devices):
@@ -32,7 +39,10 @@ async def async_setup_entry(hass, entry, async_add_devices):
 class MyGekkoRoomTempClimate(MyGekkoEntity, ClimateEntity):
     """mygekko Climate class."""
 
-    _attr_temperature_unit = UnitOfTemperature.CELSIUS
+    if _NATIVE_TEMPERATURE:
+        _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
+    else:
+        _attr_temperature_unit = UnitOfTemperature.CELSIUS
 
     def __init__(self, coordinator, room_temp: RoomTemp):
         """Initialize the MyGekko climate entity."""
@@ -60,16 +70,20 @@ class MyGekkoRoomTempClimate(MyGekkoEntity, ClimateEntity):
         self.async_write_ha_state()
 
     @property
-    def current_temperature(self) -> float | None:
+    def native_current_temperature(self) -> float | None:
         """Return the current temperature."""
         return self._room_temp.current_temperature
 
     @property
-    def target_temperature(self) -> float | None:
+    def native_target_temperature(self) -> float | None:
         """Return the temperature we try to reach."""
         return self._get_optimistic(
             "target_temperature", self._room_temp.target_temperature
         )
+
+    if not _NATIVE_TEMPERATURE:
+        current_temperature = native_current_temperature
+        target_temperature = native_target_temperature
 
     async def async_set_temperature(self, **kwargs) -> None:
         """Set new target temperature."""
