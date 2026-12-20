@@ -19,6 +19,8 @@ from custom_components.mygekko.const import (
 from custom_components.mygekko.const import (
     CONF_CONNECTION_TYPE,
 )
+from custom_components.mygekko.const import CONF_DATE_ORDER
+from custom_components.mygekko.const import DATE_ORDER_MONTH_FIRST
 from custom_components.mygekko.const import (
     DOMAIN,
 )
@@ -27,6 +29,7 @@ from homeassistant import data_entry_flow
 from homeassistant.const import CONF_API_KEY
 from homeassistant.const import CONF_IP_ADDRESS
 from homeassistant.const import CONF_PASSWORD
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from .const import MOCK_CLOUD_ENTRY_DATA
 from .const import MOCK_CONFIG
@@ -228,3 +231,19 @@ async def test_local_config_flow_name_timeout_does_not_log_credentials(
     assert result["title"] == MOCK_LOCAL_CONFIG[CONF_IP_ADDRESS]
     assert "Could not determine the gekko name: ConnectionTimeoutError" in caplog.text
     assert MOCK_LOCAL_CONFIG[CONF_PASSWORD] not in caplog.text
+
+
+async def test_options_flow_sets_date_order(hass):
+    """The options flow stores how ambiguous dates are read."""
+    config_entry = MockConfigEntry(domain=DOMAIN, data=MOCK_DEMO_ENTRY_DATA, version=4)
+    config_entry.add_to_hass(hass)
+
+    result = await hass.config_entries.options.async_init(config_entry.entry_id)
+    assert result["type"] is data_entry_flow.FlowResultType.FORM
+    assert result["step_id"] == "init"
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], user_input={CONF_DATE_ORDER: DATE_ORDER_MONTH_FIRST}
+    )
+    assert result["type"] is data_entry_flow.FlowResultType.CREATE_ENTRY
+    assert config_entry.options == {CONF_DATE_ORDER: DATE_ORDER_MONTH_FIRST}
