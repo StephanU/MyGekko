@@ -3,13 +3,16 @@ import logging
 
 import homeassistant.helpers.config_validation as cv
 import voluptuous as vol
-from aiohttp import ClientConnectorError
+from aiohttp import ClientError
 from homeassistant import config_entries
 from homeassistant.const import CONF_API_KEY
 from homeassistant.const import CONF_IP_ADDRESS
 from homeassistant.const import CONF_PASSWORD
 from homeassistant.const import CONF_USERNAME
+from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
+from homeassistant.helpers.selector import SelectSelector
+from homeassistant.helpers.selector import SelectSelectorConfig
 from PyMyGekko import MyGekkoLocalApiClient
 from PyMyGekko import MyGekkoQueryApiClient
 from PyMyGekko.data_provider import MyGekkoError
@@ -21,7 +24,11 @@ from .const import CONF_CONNECTION_LOCAL_LABEL
 from .const import CONF_CONNECTION_MY_GEKKO_CLOUD
 from .const import CONF_CONNECTION_MY_GEKKO_CLOUD_LABEL
 from .const import CONF_CONNECTION_TYPE
+from .const import CONF_DATE_ORDER
 from .const import CONF_GEKKOID
+from .const import DATE_ORDER_DAY_FIRST
+from .const import DATE_ORDER_MONTH_FIRST
+from .const import DEFAULT_DATE_ORDER
 from .const import DOMAIN
 
 _LOGGER: logging.Logger = logging.getLogger(__name__)
@@ -56,6 +63,17 @@ LOCAL_CONNECTION_SCHEMA = vol.Schema(
     }
 )
 
+OPTIONS_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_DATE_ORDER, default=DEFAULT_DATE_ORDER): SelectSelector(
+            SelectSelectorConfig(
+                options=[DATE_ORDER_DAY_FIRST, DATE_ORDER_MONTH_FIRST],
+                translation_key=CONF_DATE_ORDER,
+            )
+        ),
+    }
+)
+
 
 class MyGekkoFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
     """Config flow for mygekko."""
@@ -66,6 +84,12 @@ class MyGekkoFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
     def __init__(self):
         """Initialize."""
         self._errors = {}
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        """Return the options flow for an entry."""
+        return MyGekkoOptionsFlow()
 
     async def async_step_user(self, user_input=None):
         """Handle a flow initialized by the user."""
@@ -115,7 +139,8 @@ class MyGekkoFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_connection_mygekko_cloud(self, user_input):
         """Show the configuration form to edit location data."""
-        _LOGGER.debug("Config flow async_step_connection_mygekko_cloud %s", user_input)
+        # user_input holds the API key once the form is submitted.
+        _LOGGER.debug("Config flow async_step_connection_mygekko_cloud")
 
         if user_input is not None:
             if (
@@ -187,17 +212,16 @@ class MyGekkoFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         return self.source == config_entries.SOURCE_RECONFIGURE
 
     def _with_current_values(self, schema, user_input=None):
-        """Prefill a form with the data of the entry that is being reconfigured.
+        """Prefill a form with the values known so far.
 
-        What the user just submitted takes precedence over what is stored, so a
-        form redisplayed after a validation error keeps their input instead of
+        When an entry is reconfigured, the form starts with its stored data.
+        What the user just submitted takes precedence, so a form redisplayed
+        after a validation error keeps their input instead of clearing it or
         resetting it to the values they are trying to replace.
         """
-        if not self._is_reconfigure:
-            return schema
-
+        stored = self._get_reconfigure_entry().data if self._is_reconfigure else {}
         return self.add_suggested_values_to_schema(
-            schema, {**self._get_reconfigure_entry().data, **(user_input or {})}
+            schema, {**stored, **(user_input or {})}
         )
 
     def _async_update_entry(self, data):
@@ -216,8 +240,9 @@ class MyGekkoFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             client = MyGekkoQueryApiClient(username, apikey, gekkoid, session)
             await client.try_connect()
             return client
-        except ClientConnectorError:
-            _LOGGER.exception("ClientConnectorError")
+        except (ClientError, TimeoutError) as exception:
+            # The message may contain the request URL including the credentials.
+            _LOGGER.error("Connecting to myGEKKO failed: %s", type(exception).__name__)
         except MyGekkoError:
             _LOGGER.exception("MyGekkoError")
         return None
@@ -229,8 +254,9 @@ class MyGekkoFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             client = MyGekkoLocalApiClient(username, password, session, ip_address)
             await client.try_connect()
             return client
-        except ClientConnectorError:
-            _LOGGER.exception("ClientConnectorError")
+        except (ClientError, TimeoutError) as exception:
+            # The message may contain the request URL including the credentials.
+            _LOGGER.error("Connecting to myGEKKO failed: %s", type(exception).__name__)
         except MyGekkoError:
             _LOGGER.exception("MyGekkoError")
 
@@ -243,6 +269,11 @@ class MyGekkoFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             globals_network = client.get_globals_network()
             if globals_network:
                 return globals_network.get("gekkoname")
+        except (ClientError, TimeoutError) as exception:
+            # The message may contain the request URL including the credentials.
+            _LOGGER.debug(
+                "Could not determine the gekko name: %s", type(exception).__name__
+            )
         except Exception:  # noqa: BLE001
             # The name is only used as the entry title and has a fallback, so no
             # failure here may abort a flow whose credentials already validated.
@@ -250,3 +281,22 @@ class MyGekkoFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             # raises KeyError on an unexpected response.
             _LOGGER.debug("Could not determine the gekko name", exc_info=True)
         return None
+
+
+class MyGekkoOptionsFlow(config_entries.OptionsFlow):
+    """Options flow for mygekko."""
+
+    async def async_step_init(self, user_input=None):
+        """Manage the options of an entry."""
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+
+        # Looked up by id instead of self.config_entry, which only newer Home
+        # Assistant versions than the minimum in hacs.json provide.
+        config_entry = self.hass.config_entries.async_get_entry(self.handler)
+        return self.async_show_form(
+            step_id="init",
+            data_schema=self.add_suggested_values_to_schema(
+                OPTIONS_SCHEMA, config_entry.options
+            ),
+        )
