@@ -656,6 +656,10 @@ async def async_setup_entry(hass, entry, async_add_devices):
             async_add_devices(
                 [MyGekkoRoomTempsAirQualitySensor(coordinator, room_temp)]
             )
+        if room_temp.valve_opening_level is not None:
+            async_add_devices(
+                [MyGekkoRoomTempsValveOpeningLevelSensor(coordinator, room_temp)]
+            )
 
     hotwater_systems: list[HotWaterSystem] = coordinator.api.get_hot_water_systems()
     for hotwater_system in hotwater_systems:
@@ -845,6 +849,25 @@ class MyGekkoRoomTempsAirQualitySensor(MyGekkoEntity, SensorEntity):
     def native_value(self):
         """Return the state of the sensor."""
         return self._room_temp.air_quality
+
+
+class MyGekkoRoomTempsValveOpeningLevelSensor(MyGekkoEntity, SensorEntity):
+    """mygekko RoomTemp valve opening level sensor class."""
+
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:valve"
+
+    def __init__(self, coordinator, room_temp: RoomTemp):
+        """Initialize a MyGekko RoomTemp valve opening level sensor."""
+        super().__init__(coordinator, room_temp, "room_temps", "Valve Opening Level")
+        self._room_temp = room_temp
+        self._attr_translation_key = "mygekko_roomtemp_valve_opening_level"
+
+    @property
+    def native_value(self):
+        """Return the state of the sensor."""
+        return self._room_temp.valve_opening_level
 
 
 class MyGekkoHotwaterSystemsBottomTemperatureSensor(MyGekkoEntity, SensorEntity):

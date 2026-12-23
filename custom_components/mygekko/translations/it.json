@@ -134,6 +134,9 @@
       "mygekko_energycost_energy_year": {
         "name": "Energia totale quest'anno"
       },
+      "mygekko_roomtemp_valve_opening_level": {
+        "name": "Apertura valvola"
+      },
       "mygekko_hotwatersystem_bottom_temperature": {
         "name": "Temperatura dell'acqua Fondo"
       },
